@@ -20,6 +20,7 @@
 
 #include "assert.H"
 #include "console.H"
+#include "file.H"
 #include "file_system.H"
 
 /*--------------------------------------------------------------------------*/
@@ -39,15 +40,16 @@
 
 FileSystem::FileSystem() {
     Console::puts("In file system constructor.\n");
-    Console::puts("FUNCTION NOT IMPLEMENTED\n");
-    assert(false);
+	this->size = 0; 
+	this->inodes = new Inode[MAX_INODES]; //all default-initialized 
+	this->free_blocks = new unsigned char[SimpleDisk::BLOCK_SIZE]; //1 free-block block
 }
 
 FileSystem::~FileSystem() {
     Console::puts("unmounting file system\n");
     /* Make sure that the inode list and the free list are saved. */
-    Console::puts("FUNCTION NOT IMPLEMENTED\n");
-    assert(false);
+	SaveInodes(); 
+	SaveFreelist(); 
 }
 
 
@@ -55,44 +57,128 @@ FileSystem::~FileSystem() {
 /* FILE SYSTEM FUNCTIONS */
 /*--------------------------------------------------------------------------*/
 
+//private ones 
+short FileSystem::GetFreeInode(){
+	for(short i = 0;i < MAX_INODES;i++){
+		if(inodes[i].id == Inode::INVALID_ID) return i; 
+	}
+	return -1; 
+}
+int FileSystem::GetFreeBlock(){
+	for(int i = 0;i < SimpleDisk::BLOCK_SIZE; i++){
+		if(free_blocks[i] == 0) return i;  
+	}
+	return -1; 
+}
+bool FileSystem::UpdateInode(Inode* inode){ //find via id, update Inode in Inode list 
+	for(short i = 0;i < MAX_INODES;i++){
+		if(inodes[i].id == inode->id){
+			inodes[i] = *inode;
+			return true; 
+		}
+	}
+	return false; 
+}
+
+/*--------------------------------------------------------------------------*/
+/* helpers */
+/*--------------------------------------------------------------------------*/
+
+bool FileSystem::WriteBlock(unsigned long block_no, unsigned char* buf) {
+    if (disk == nullptr) return false;
+    disk->write(block_no, buf);
+    return true;
+}
+
+bool FileSystem::ReadBlock(unsigned long block_no, unsigned char* buf) {
+    if (disk == nullptr) return false;
+    disk->read(block_no, buf);
+    return true;
+}
+
+bool FileSystem::SaveInodes() {                  // inode list -> block 0
+    return WriteBlock(0, (unsigned char*) inodes);
+}
+
+bool FileSystem::SaveFreelist() {                // free list -> block 1
+    return WriteBlock(1, free_blocks);
+}
+
+/*--------------------------------------------------------------------------*/
+/* public */
+/*--------------------------------------------------------------------------*/
 
 bool FileSystem::Mount(SimpleDisk * _disk) {
     Console::puts("mounting file system from disk\n");
-    /* Here you read the inode list and the free list into memory */
-    Console::puts("FUNCTION NOT IMPLEMENTED\n");
-    assert(false);
+    disk = _disk;
+    if (!ReadBlock(0, (unsigned char*) inodes)) return false;
+    if (!ReadBlock(1, free_blocks))             return false;
+    return true;
 }
 
-bool FileSystem::Format(SimpleDisk * _disk, unsigned int _size) { // static!
+bool FileSystem::Format(SimpleDisk * _disk, unsigned int _size) { // static
     Console::puts("formatting disk\n");
-    /* Here you populate the disk with an initialized (probably empty) inode list
-       and a free list. Make sure that blocks used for the inodes and for the free list
-       are marked as used, otherwise they may get overwritten. */
-    Console::puts("FUNCTION NOT IMPLEMENTED\n");
-    assert(false);
+    Inode* new_inodes = new Inode[MAX_INODES];   // ctor -> id = INVALID_ID
+    unsigned char* fl = new unsigned char[SimpleDisk::BLOCK_SIZE];
+
+    unsigned int n_blocks = _size / SimpleDisk::BLOCK_SIZE;
+    for (unsigned int i = 0; i < SimpleDisk::BLOCK_SIZE; i++) {
+        // blocks past the end of the disk are permanently "used"
+        fl[i] = (i < n_blocks) ? 0 : 1;
+    }
+    fl[0] = 1;   // inode list
+    fl[1] = 1;   // free list
+
+    _disk->write(0, (unsigned char*) new_inodes);
+    _disk->write(1, fl);
+
+    delete[] new_inodes;
+    delete[] fl;
+    return true;
 }
 
 Inode * FileSystem::LookupFile(int _file_id) {
     Console::puts("looking up file with id = "); Console::puti(_file_id); Console::puts("\n");
-    /* Here you go through the inode list to find the file. */
-    Console::puts("FUNCTION NOT IMPLEMENTED\n");
-    assert(false);
+    for (short i = 0; i < MAX_INODES; i++) {
+        if (inodes[i].id == _file_id) return &inodes[i];
+    }
+    return nullptr;
 }
 
 bool FileSystem::CreateFile(int _file_id) {
     Console::puts("creating file with id:"); Console::puti(_file_id); Console::puts("\n");
-    /* Here you check if the file exists already. If so, throw an error.
-       Then get yourself a free inode and initialize all the data needed for the
-       new file. After this function there will be a new file on disk. */
-    Console::puts("FUNCTION NOT IMPLEMENTED\n");
-    assert(false);
+    if (LookupFile(_file_id) != nullptr) {
+        Console::puts("ERROR: file already exists\n");
+        return false;
+    }
+
+    short ino = GetFreeInode();
+    int   blk = GetFreeBlock();
+    if (ino < 0 || blk < 0) {
+        Console::puts("ERROR: no free inode or block\n");
+        return false;
+    }
+
+    inodes[ino].id       = _file_id;
+    inodes[ino].block_no = blk;
+    inodes[ino].size     = 0;
+    free_blocks[blk]     = 1;          // GetFreeBlock doesn't mark it
+
+    return SaveInodes() && SaveFreelist();
 }
 
 bool FileSystem::DeleteFile(int _file_id) {
     Console::puts("deleting file with id:"); Console::puti(_file_id); Console::puts("\n");
-    /* First, check if the file exists. If not, throw an error. 
-       Then free all blocks that belong to the file and delete/invalidate 
-       (depending on your implementation of the inode list) the inode. */
-    Console::puts("FUNCTION NOT IMPLEMENTED\n");
-    assert(false);
+    Inode* node = LookupFile(_file_id);
+    if (node == nullptr) {
+        Console::puts("ERROR: file does not exist\n");
+        return false;
+    }
+
+    free_blocks[node->block_no] = 0;
+    node->id       = Inode::INVALID_ID;
+    node->block_no = 0;
+    node->size     = 0;
+
+    return SaveInodes() && SaveFreelist();
 }

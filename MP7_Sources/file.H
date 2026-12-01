@@ -49,8 +49,10 @@ private:
        file system. 
        You may also want a current position, which indicates which position in 
        the file you will read or write next. */
-    
-    unsigned char block_cache[SimpleDisk::BLOCK_SIZE];
+ 	Inode* inode;    
+	short pos; 
+    FileSystem* fs_; 
+	unsigned char block_cache[SimpleDisk::BLOCK_SIZE];
     /* It will be helpful to have a cached copy of the block that you are reading
        from and writing to. In the base submission, files have only one block, which
        you can cache here. You read the data from disk to cache whenever you open the
