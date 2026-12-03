@@ -50,9 +50,11 @@ private:
        You may also want a current position, which indicates which position in 
        the file you will read or write next. */
  	Inode* inode;    
-	short pos; 
-    FileSystem* fs_; 
-	unsigned char block_cache[SimpleDisk::BLOCK_SIZE];
+	int block_no_index; //the index of the block we're currently operating on wrt block_cache... 
+	int pos; 
+    FileSystem* fs_;
+	unsigned long block_cache[SimpleDisk::BLOCK_SIZE / sizeof(unsigned long)]; //clean this up later... 
+	unsigned char data_cache[SimpleDisk::BLOCK_SIZE];
     /* It will be helpful to have a cached copy of the block that you are reading
        from and writing to. In the base submission, files have only one block, which
        you can cache here. You read the data from disk to cache whenever you open the

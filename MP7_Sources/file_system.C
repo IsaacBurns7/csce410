@@ -22,6 +22,7 @@
 #include "console.H"
 #include "file.H"
 #include "file_system.H"
+#include "simple_disk.H"
 
 /*--------------------------------------------------------------------------*/
 /* CLASS Inode */
@@ -70,6 +71,15 @@ int FileSystem::GetFreeBlock(){
 	}
 	return -1; 
 }
+
+int FileSystem::ReserveFreeBlock(){
+	for(int i = 0;i < SimpleDisk::BLOCK_SIZE; i++){
+		if(free_blocks[i] == 0) return i;
+		free_blocks[i] = 1;
+	}
+	return -1; 
+}
+
 bool FileSystem::UpdateInode(Inode* inode){ //find via id, update Inode in Inode list 
 	for(short i = 0;i < MAX_INODES;i++){
 		if(inodes[i].id == inode->id){
@@ -86,6 +96,7 @@ bool FileSystem::UpdateInode(Inode* inode){ //find via id, update Inode in Inode
 
 bool FileSystem::WriteBlock(unsigned long block_no, unsigned char* buf) {
     if (disk == nullptr) return false;
+	//ensure this block is not in freelist, OR reserve this block in freelist if not found
     disk->write(block_no, buf);
     return true;
 }
@@ -158,10 +169,16 @@ bool FileSystem::CreateFile(int _file_id) {
         Console::puts("ERROR: no free inode or block\n");
         return false;
     }
+	
+	unsigned char* block_list = new unsigned char[SimpleDisk::BLOCK_SIZE]; 
+	memset(block_list, 0, SimpleDisk::BLOCK_SIZE); 
+	disk->write(blk, block_list);  
+	delete[] block_list;
 
     inodes[ino].id       = _file_id;
     inodes[ino].block_no = blk;
-    inodes[ino].size     = 0;
+    inodes[ino].blocks_used = 0;
+	inodes[ino].offset = 0;
     free_blocks[blk]     = 1;          // GetFreeBlock doesn't mark it
 
     return SaveInodes() && SaveFreelist();
@@ -174,11 +191,19 @@ bool FileSystem::DeleteFile(int _file_id) {
         Console::puts("ERROR: file does not exist\n");
         return false;
     }
-
+	
+	unsigned long* blocks = new unsigned long[node->blocks_used]; 
+	disk->read(node->block_no, (unsigned char*) blocks);
+	for(int i = 0;i < node->blocks_used;i++){
+		if(blocks[i] == 0) break; 
+		free_blocks[blocks[i]] = 0;
+	}
+	
     free_blocks[node->block_no] = 0;
     node->id       = Inode::INVALID_ID;
     node->block_no = 0;
-    node->size     = 0;
+    node->blocks_used = 0;
+	node->offset = 0;
 
     return SaveInodes() && SaveFreelist();
 }

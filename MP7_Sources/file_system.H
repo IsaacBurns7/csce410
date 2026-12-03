@@ -48,7 +48,8 @@ private:
 	/* You will need additional information in the inode, such as allocation
 	   information. */
 	unsigned long block_no;
-	short size; 				//FileSystem should only modify this upon writing this Inode to disk  
+	int blocks_used; //cannot be > 128 
+	short offset;
 };
 
 /* How to extend to 64kB 
@@ -74,10 +75,12 @@ class FileSystem
 private:
 	/* -- DEFINE YOUR FILE SYSTEM DATA STRUCTURES HERE. */
 
+	using BlockID = unsigned long; 
 	SimpleDisk* disk;
 	unsigned int size;
 
 	static constexpr unsigned int MAX_INODES = SimpleDisk::BLOCK_SIZE / sizeof(Inode);
+	static constexpr unsigned int MAX_BLOCKIDS_PER_BLOCK = SimpleDisk::BLOCK_SIZE / sizeof(BlockID);  
 	/* Just as an example; you can store MAX_INODES in a single INODES block */
 
 	Inode* inodes; 
@@ -92,6 +95,7 @@ private:
 //The returned data is the free index 
 	short GetFreeInode(); 
 	int GetFreeBlock();
+	int ReserveFreeBlock();
 	   /* It may be helpful to two functions to hand out free inodes in the inode list and free
 		  blocks. These functions also come useful to class Inode and File. 
 	   */
